@@ -27,6 +27,7 @@ import {
   botKey,
   chatIdOfPane,
   cliReader,
+  openBotChat,
   takeCliError,
   type BotChat,
   type BotHome,
@@ -681,7 +682,10 @@ export class Inbox {
     const n = this.items.find((x) => x.id === id)
     if (!n) return { opened: false }
     let opened = false
-    if (n.workspaceId) {
+    if (n.chatId && n.bot) {
+      opened = await openBotChat(n.chatId, n.bot, n.server)
+    }
+    if (!opened && n.workspaceId) {
       try {
         opened = (await this.orca.host.call('workspace.open', { workspaceId: n.workspaceId })).opened
       } catch (e) {

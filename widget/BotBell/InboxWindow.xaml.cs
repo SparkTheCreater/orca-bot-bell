@@ -246,7 +246,13 @@ public partial class InboxWindow : Window
         BringOrcaToFront();
         // Orca 가 앞으로 나오며 잠깐 '항상 위'가 되어도 종이 가려지지 않게 3초 동안 종을 계속 맨 위로
         _bell.KeepOnTop(TimeSpan.FromSeconds(3));
-        // 질문·메시지 모두 Orca 딥링크 orca://bot/<봇 id> 로 그 봇의 Home 채팅을 연다(0.5.0).
+        if (await _bell.Client.OpenAsync(row.Notice.Id))
+        {
+            Hide();
+            await _bell.PollAsync();
+            return;
+        }
+        // 플러그인 open 이 실패하면 Orca 딥링크 orca://bot/<봇 id> 로 그 봇의 Home 채팅을 연다.
         // Orca 는 이 PC 와 페어링된 PC 들의 봇 목록에서 id 를 찾아 열므로 다른 PC 봇도 된다
         // (0.4.x 는 메시지와 다른 PC 봇을 플러그인의 workspace.open 으로 열었는데 workspaceId 가 없으면 안 열렸다).
         if (OpenBotHome(RawBotId(row.Notice.BotId)))

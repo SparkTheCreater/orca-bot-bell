@@ -302,6 +302,14 @@ function runCli<T>(args: string[], timeout = 20000): Promise<T | null> {
   })
 }
 
+export async function openBotChat(chatId: string, botName: string, server?: string | null): Promise<boolean> {
+  if (process.env.ORCA_INBOX_CLI === 'off') return false
+  const args = ['bot', 'chats', 'open', `chat:${chatId}`, '--bot', botName, '--focus']
+  if (server) args.push('--environment', server)
+  const res = await runCli<Record<string, unknown>>(args, 15000)
+  return res !== null
+}
+
 export type PsResult = {
   worktrees?: {
     hostId?: string
