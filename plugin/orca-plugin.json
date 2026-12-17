@@ -3,7 +3,7 @@
   "manifestVersion": 2,
   "id": "bot-bell",
   "name": "Bot Bell",
-  "version": "0.5.1",
+  "version": "0.5.2",
   "description": "A desktop bell for your Orca bots. Collects the questions your bots wait on you for and the messages they send, including bots on paired PCs, and serves them to a floating Windows bell widget. Without the widget, the count shows in the status bar. Languages: English and Korean (follows the Windows display language).",
   "author": {
     "name": "mhkang25",

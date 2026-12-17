@@ -142,3 +142,37 @@ test('위젯 연결: /api/settings 로 자동 지우기를 켜고 끄고, state 
     process.env.ORCA_INBOX_BRIDGE = 'off'
   }
 })
+
+test('봇이 새로 한 말 없이 채팅 시각만 바뀌면(작업자 보고가 Home 에 들어오는 등) 같은 메시지 알림을 또 만들지 않는다', async () => {
+  // 실제 기록(2026-12-14): 같은 Home 채팅, 같은 lastSaid, lastActivityAt 만 05:26:04 -> 05:26:32 -> 05:30:05 로 바뀌어 알림 3개
+  const world: World = { bots: [remote], chats: new Map([['r1', [chat('rc', 1000)]]]), panes: new Map([['rc', pane(true)]]), remote: new Map() }
+  const { worker, inbox } = await start(world, { 'settings.v1': { autoClearRead: false } })
+  let s = await inbox.sync()
+  assert.equal(s.items.length, 1)
+  world.chats.set('r1', [chat('rc', 1028)])
+  s = await inbox.sync()
+  assert.equal(s.items.length, 1)
+  world.chats.set('r1', [chat('rc', 1241)])
+  s = await inbox.sync()
+  assert.equal(s.items.length, 1)
+  // 사용자가 지운 뒤 시각만 또 바뀌어도 살아나지 않는다
+  await inbox.remove(s.items[0].id)
+  world.chats.set('r1', [chat('rc', 1500)])
+  s = await inbox.sync()
+  assert.equal(s.items.length, 0)
+  // 봇이 새 말을 하면 알린다
+  world.chats.set('r1', [{ ...chat('rc', 2000), lastSaid: '다음 보고' }])
+  s = await inbox.sync()
+  assert.equal(s.items.length, 1)
+  assert.ok(s.items[0].body.includes('다음 보고'))
+  await worker.deactivate()
+})
+
+test('고치기 전 저장분: 같은 채팅에 같은 말 알림이 이미 있으면 시각만 바뀐 것은 새로 만들지 않는다', async () => {
+  const old: Notice = { id: 'm:c1:1000', kind: 'message', title: 'Home', body: '보고드립니다', bot: 'Mail Bot', botId: 'b1', avatar: '', chatId: 'c1', workspaceId: null, itemNumber: null, at: 1000, unread: true }
+  const world: World = { bots: [local], chats: new Map([['b1', [chat('c1', 1700)]]]), panes: new Map([['c1', pane(true)]]), remote: new Map() }
+  const { worker, inbox } = await start(world, { 'items.v2': [old], 'seenMessages.v2': ['m:c1:1000'], 'settings.v1': { autoClearRead: false } })
+  const s = await inbox.sync()
+  assert.deepEqual(s.items.map((x) => x.id), ['m:c1:1000'])
+  await worker.deactivate()
+})

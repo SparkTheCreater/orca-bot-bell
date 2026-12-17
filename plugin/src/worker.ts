@@ -135,6 +135,12 @@ const ITEMS_KEY = 'items.v2'
 const SEEN_KEY = 'seenMessages.v2'
 const SETTINGS_KEY = 'settings.v1'
 /**
+ * 채팅마다 마지막으로 알린 말(본문 해시)(0.5.2). 메시지 알림 id 에는 채팅 시각이 들어가는데, 봇이 새로 말하지 않아도
+ * 시각은 바뀐다(작업자 보고·에스컬레이션이 Home 채팅에 들어와 봇이 깨는 등). 같은 말이면 다시 알리지 않는다.
+ */
+const SAID_KEY = 'lastSaid.v1'
+const MAX_SAID = 1000
+/**
  * 다른 PC 봇 목록과 마지막으로 받은 얼굴(0.3.8). 워커가 다시 뜬 뒤(Orca 업데이트 등) 그 PC 가 꺼져 있거나
  * 얼굴 읽기가 실패해도 이미 있는 알림에 얼굴이 남게 한다.
  */
@@ -148,6 +154,8 @@ export class Inbox {
   items: Notice[] = []
   /** 한 번 알림으로 만든 메시지 id. 사용자가 지운 뒤 다시 생기지 않게 한다. */
   private seen: string[] = []
+  /** 채팅 열쇠(<서버 접두>채팅 id) -> 마지막으로 알린 말의 해시. */
+  private said = new Map<string, string>()
   private workspaceRows: WorkspaceRow[] = []
   private workspaceRowsAt = 0
   /** 마지막으로 읽은 다른 PC 봇. 봇 목록을 못 읽을 때(다른 PC 꺼짐 등) 이것으로 둔다. */
@@ -188,6 +196,8 @@ export class Inbox {
     if (saved && typeof saved.autoClearRead === 'boolean') this.settings = { ...this.settings, autoClearRead: saved.autoClearRead }
     const seen = await this.orca.storage.get(SEEN_KEY)
     this.seen = Array.isArray(seen) ? seen.filter((x): x is string => typeof x === 'string') : []
+    const said = (await this.orca.storage.get(SAID_KEY)) as Record<string, unknown> | null | undefined
+    this.said = new Map(said && typeof said === 'object' ? Object.entries(said).filter((e): e is [string, string] => typeof e[1] === 'string') : [])
     this.loadRemote(await this.orca.storage.get(REMOTE_KEY))
     this.rev++
   }
@@ -506,6 +516,7 @@ export class Inbox {
       const listedBots = new Set<string>()
       const openQuestions = new Set<string>()
       const seenBefore = this.seen.length
+      let saidChanged = false
 
       for (const { bot, items, chats, workspaceId } of perBot) {
         const avatar = avatarAsset(bot)
@@ -553,16 +564,25 @@ export class Inbox {
             if (!pane || !pane.listed || !pane.unread || pane.state !== 'done') continue
             const id = `${prefix}m:${chat.id}:${chat.lastActivityAt}`
             if (this.seen.includes(id)) continue
+            // 봇이 새로 한 말 없이 채팅 시각만 바뀐 것: 이미 알린 말이면 또 만들지 않는다
+            const chatKey = `${prefix}${chat.id}`
+            const body = clip(said)
+            const hash = saidHash(body)
+            const lastHash = this.said.get(chatKey) ?? lastBodyHash(next, chat.id, bot.server ?? null)
+            if (lastHash === hash) continue
             // 질문을 남긴 마지막 말은 질문 알림으로 이미 보인다
             if (gists.some((g) => g.length > 0 && said.includes(g))) continue
             const asked = askedAt.get(chat.id)
             if (asked !== undefined && Math.abs(chat.lastActivityAt - asked) < QUESTION_NEAR_MS) continue
             this.seen.push(id)
+            this.said.delete(chatKey)
+            this.said.set(chatKey, hash)
+            saidChanged = true
             next = add(next, {
               id,
               kind: 'message',
               title: chat.title || (chat.home ? 'Home' : 'Chat'),
-              body: clip(said),
+              body,
               bot: bot.name,
               botId: key,
               server: bot.server,
@@ -604,6 +624,10 @@ export class Inbox {
       if (this.seen.length !== seenBefore) {
         this.seen = this.seen.slice(-MAX_SEEN)
         await this.orca.storage.set(SEEN_KEY, this.seen)
+      }
+      if (saidChanged) {
+        while (this.said.size > MAX_SAID) this.said.delete(this.said.keys().next().value as string)
+        await this.orca.storage.set(SAID_KEY, Object.fromEntries(this.said))
       }
       // 같은 실패는 한 번만 남긴다(0.3.7 까지는 한 번 실패하면 동기화마다 같은 줄을 남겼다)
       // 같은 실패가 이어지면 30분에 한 번만 다시 남긴다.
@@ -671,6 +695,17 @@ export class Inbox {
 }
 
 /** 얼굴 목록이 바뀌었는지 보는 값. */
+function saidHash(body: string): string {
+  return createHash('sha1').update(body).digest('hex').slice(0, 16)
+}
+
+/** 고치기 전 저장분용: 그 채팅의 가장 최근 메시지 알림 본문 해시(없으면 undefined). */
+function lastBodyHash(items: readonly Notice[], chatId: string, server: string | null): string | undefined {
+  let last: Notice | undefined
+  for (const n of items) if (n.kind === 'message' && n.chatId === chatId && (n.server ?? null) === server && (!last || n.at > last.at)) last = n
+  return last ? saidHash(last.body) : undefined
+}
+
 function lookSig(byId: ReadonlyMap<string, LookInfo>): string {
   return JSON.stringify([...byId].map(([id, v]) => [id, v.avatar, v.avatarColor, v.avatarOutfit, v.avatarRevision, v.pngHash]).sort())
 }

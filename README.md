@@ -164,6 +164,12 @@ regenerates them from an Orca installation when Orca adds new mascots or outfits
 
 ## Changes
 
+### 0.5.2
+
+- The same message no longer piles up two or three times when a bot's chat moves without the bot saying
+  anything new (for example a worker report arriving in the bot's Home chat). Bot Bell remembers the last
+  message it showed for each chat and skips it when it is the same. The widget is unchanged.
+
 ### 0.5.1
 
 - After a Remote Desktop (MSTSC) session the bell came back smaller, with its circle cut off and no shadow,
